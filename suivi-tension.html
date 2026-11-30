@@ -13,6 +13,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <style>
   :root{
     --bg: #EEF3F1;
@@ -331,7 +333,7 @@
   <div class="actions">
     <button class="btn-secondary" onclick="exportAll()">Tout exporter</button>
     <button class="btn-secondary" onclick="toggleNamePanel()">Renommer</button>
-    <button class="btn-secondary" onclick="window.print()">Imprimer / PDF</button>
+    <button class="btn-secondary" onclick="exportPdf()">Exporter PDF</button>
   </div>
 
   <div class="card" id="namePanel">
@@ -959,6 +961,71 @@ function renderChart(){
   svgHtml += polyline('sys','var(--sys-color)');
 
   svg.innerHTML = svgHtml;
+}
+
+function exportPdf(){
+  if(!(window.jspdf && window.jspdf.jsPDF && typeof window.jspdf.jsPDF.API.autoTable === 'function')){
+    window.print();
+    return;
+  }
+  const {jsPDF} = window.jspdf;
+  const doc = new jsPDF({unit:'mm', format:'a4'});
+  const chrono = [...getFilteredData()].sort((a,b)=> (a.date+a.heure).localeCompare(b.date+b.heure));
+  const aSys = avg(chrono.map(e=>e.sys));
+  const aDia = avg(chrono.map(e=>e.dia));
+  const aPul = avg(chrono.map(e=>e.pul));
+  const r = v => v!==null ? String(Math.round(v)) : '-';
+
+  let y = 16;
+  doc.setFontSize(16); doc.setTextColor(22,48,44);
+  doc.text('Suivi de tension', 14, y); y += 6;
+  doc.setFontSize(9); doc.setTextColor(90,90,90);
+  doc.text(currentFilterLabel() + ' - Edite le ' + formatDate(today()) + ' - ' + chrono.length + ' releve(s)', 14, y);
+  y += 8;
+
+  if(currentTreatment.length){
+    doc.setFontSize(10); doc.setTextColor(30,30,30);
+    doc.setFont(undefined,'bold'); doc.text('TRAITEMENT', 14, y); y += 5;
+    doc.setFont(undefined,'normal');
+    currentTreatment.forEach(t=>{
+      const lines = doc.splitTextToSize('- ' + t, 182);
+      doc.text(lines, 14, y);
+      y += lines.length * 5;
+    });
+    y += 3;
+  }
+
+  doc.autoTable({
+    startY: y,
+    margin: {left:14, right:14},
+    theme: 'grid',
+    head: [
+      ['Moyenne', '', r(aSys), r(aDia), r(aPul)],
+      ['Date', 'Heure', 'Systolique', 'Diastolique', 'Pouls']
+    ],
+    body: chrono.map(e => [formatDate(e.date), e.heure, String(e.sys), String(e.dia), String(e.pul)]),
+    styles: {fontSize:9, halign:'center', cellPadding:2},
+    headStyles: {fillColor:[14,110,98], textColor:255},
+    didParseCell: function(d){
+      if(d.section==='head' && d.row.index===0){
+        d.cell.styles.fillColor = [230,236,234];
+        d.cell.styles.textColor = [22,48,44];
+        d.cell.styles.fontStyle = 'bold';
+      }
+    }
+  });
+
+  const blob = doc.output('blob');
+  const file = new File([blob], 'suivi-tension.pdf', {type:'application/pdf'});
+  if(navigator.canShare && navigator.canShare({files:[file]})){
+    navigator.share({files:[file], title:'Suivi de tension'}).catch(()=>{});
+  } else {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'suivi-tension.pdf';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 4000);
+  }
 }
 
 applyChartVisibility();
